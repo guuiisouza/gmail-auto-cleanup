@@ -106,11 +106,13 @@ test('removing the triggers stops the automation', () => {
 });
 
 test('the exemption label is created only when it is missing', () => {
-  const { sandbox, state } = load();
+  const missing = load({ labels: [] });
+  missing.sandbox.setupExemptionLabel();
+  assert.equal(missing.state.createdLabel, 'Guardar');
 
-  sandbox.setupExemptionLabel();
-
-  assert.equal(state.createdLabel, 'Guardar');
+  const existing = load({ labels: ['Guardar'] });
+  existing.sandbox.setupExemptionLabel();
+  assert.equal(existing.state.createdLabel, undefined);
 });
 
 test('the default policy keeps the owner out of scope', () => {

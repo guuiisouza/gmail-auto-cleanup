@@ -9,10 +9,23 @@
  * Entry points:
  *   dryRun()            Read-only simulation. Run this first.
  *   cleanupOldThreads() Main routine. This is what the trigger calls.
+ *
+ * Gmail evaluates a search against individual messages and returns the whole
+ * conversation as soon as one message matches, while moveThreadsToTrash
+ * removes every message of it. The search query therefore only proposes
+ * candidates: each one is checked again as a whole conversation before it is
+ * removed, and any doubt keeps it.
  */
+
+// Largest result page GmailApp.search returns. A limit of the API, not a
+// policy parameter.
+var GMAIL_SEARCH_MAX = 500;
 
 /**
  * Builds the Gmail search query from the current configuration.
+ *
+ * The query selects candidates only. See exemptionReason() for the check
+ * that decides whether a candidate is removed.
  *
  * @return {string} The search query.
  */
@@ -55,31 +68,208 @@ function buildQuery() {
 }
 
 /**
- * Moves every conversation matching the retention query to the trash,
+ * Returns the moment the retention window starts: a conversation whose last
+ * message is older than this is in scope.
+ *
+ * @param {Date} now Reference time.
+ * @return {Date} The cutoff.
+ */
+function retentionCutoff(now) {
+  var match = /^([1-9]\d*)([dmy])$/.exec(String(CONFIG.retention));
+
+  if (!match) {
+    throw new Error(
+      'CONFIG.retention must be a number followed by d, m or y, such as ' +
+        '30d, 6m or 1y, got: ' +
+        CONFIG.retention
+    );
+  }
+
+  var amount = Number(match[1]);
+  var cutoff = new Date(now.getTime());
+
+  if (match[2] === 'd') {
+    cutoff.setDate(cutoff.getDate() - amount);
+  } else if (match[2] === 'm') {
+    cutoff.setMonth(cutoff.getMonth() - amount);
+  } else {
+    cutoff.setFullYear(cutoff.getFullYear() - amount);
+  }
+
+  return cutoff;
+}
+
+/**
+ * Builds a query that matches any message the policy protects, as one OR
+ * group. Unlike the negated terms of buildQuery(), a positive match on a
+ * single message is exactly what an exemption means.
+ *
+ * @return {string} The OR group, or an empty string when nothing is exempt.
+ */
+function buildExemptionQuery() {
+  var terms = [];
+
+  if (CONFIG.keepSent) {
+    terms.push('in:sent');
+  }
+
+  if (CONFIG.keepDrafts) {
+    terms.push('in:drafts');
+  }
+
+  if (CONFIG.keepStarred) {
+    terms.push('is:starred');
+  }
+
+  if (CONFIG.keepImportant) {
+    terms.push('is:important');
+  }
+
+  if (CONFIG.keepWithAttachment) {
+    terms.push('has:attachment');
+  }
+
+  if (CONFIG.keepLabel) {
+    terms.push('label:' + CONFIG.keepLabel.toLowerCase().replace(/\s+/g, '-'));
+  }
+
+  return terms.length > 0 ? '{' + terms.join(' ') + '}' : '';
+}
+
+/**
+ * Decides whether a candidate conversation must be kept, looking at the
+ * conversation as a whole rather than at the message that matched the search.
+ *
+ * @param {GmailThread} thread Candidate returned by the retention query.
+ * @param {Date} cutoff Start of the retention window.
+ * @param {string} exemptionQuery Result of buildExemptionQuery().
+ * @return {string} Why the conversation is kept, or '' if it may be removed.
+ */
+function exemptionReason(thread, cutoff, exemptionQuery) {
+  if (thread.getLastMessageDate() >= cutoff) {
+    return 'recent message';
+  }
+
+  if (CONFIG.keepStarred && thread.hasStarredMessages()) {
+    return 'starred';
+  }
+
+  if (CONFIG.keepImportant && thread.isImportant()) {
+    return 'important';
+  }
+
+  var messages = thread.getMessages();
+
+  for (var i = 0; i < messages.length; i++) {
+    if (CONFIG.keepDrafts && messages[i].isDraft()) {
+      return 'draft';
+    }
+    if (CONFIG.keepStarred && messages[i].isStarred()) {
+      return 'starred';
+    }
+  }
+
+  if (!exemptionQuery) {
+    return '';
+  }
+
+  // GmailApp exposes no "sent" flag on a message, so Gmail itself is asked
+  // whether this conversation holds any protected message. The search is
+  // narrowed to the conversation's own dates, padded by a day either side.
+  var first = messages[0].getDate().getTime();
+  var last = thread.getLastMessageDate().getTime();
+
+  for (var j = 1; j < messages.length; j++) {
+    first = Math.min(first, messages[j].getDate().getTime());
+  }
+
+  var day = 24 * 60 * 60;
+  var query =
+    exemptionQuery +
+    ' after:' +
+    (Math.floor(first / 1000) - day) +
+    ' before:' +
+    (Math.ceil(last / 1000) + day);
+  var matches = GmailApp.search(query, 0, GMAIL_SEARCH_MAX);
+  var id = thread.getId();
+
+  for (var k = 0; k < matches.length; k++) {
+    if (matches[k].getId() === id) {
+      return 'protected message';
+    }
+  }
+
+  // A full page means the answer may sit beyond it. Keep rather than guess.
+  if (matches.length === GMAIL_SEARCH_MAX) {
+    return 'exemption check inconclusive';
+  }
+
+  return '';
+}
+
+/**
+ * Splits a batch of candidates into conversations to remove and conversations
+ * to keep.
+ *
+ * @param {GmailThread[]} threads Candidates.
+ * @param {Date} cutoff Start of the retention window.
+ * @param {string} exemptionQuery Result of buildExemptionQuery().
+ * @return {{remove: GmailThread[], kept: Object[]}} The split.
+ */
+function selectThreads(threads, cutoff, exemptionQuery) {
+  var remove = [];
+  var kept = [];
+
+  for (var i = 0; i < threads.length; i++) {
+    var reason = exemptionReason(threads[i], cutoff, exemptionQuery);
+    if (reason) {
+      kept.push({ thread: threads[i], reason: reason });
+    } else {
+      remove.push(threads[i]);
+    }
+  }
+
+  return { remove: remove, kept: kept };
+}
+
+/**
+ * Moves every conversation matching the retention policy to the trash,
  * recording each one in the audit log beforehand.
  *
  * @return {number} Conversations removed.
  */
 function cleanupOldThreads() {
-  var query = buildQuery();
   var runTimestamp = new Date();
+  var cutoff = retentionCutoff(runTimestamp);
+  var query = buildQuery();
+  var exemptionQuery = buildExemptionQuery();
   var total = 0;
+  var kept = 0;
 
   Logger.log('Query: ' + query);
 
-  var threads = GmailApp.search(query, 0, CONFIG.batchSize);
+  // Kept conversations still match the query, so the search pages past them;
+  // removed ones drop out of the results on their own.
+  var threads = GmailApp.search(query, kept, CONFIG.batchSize);
 
   while (threads.length > 0) {
-    recordThreads(threads, runTimestamp);
-    GmailApp.moveThreadsToTrash(threads);
-    total += threads.length;
+    var selection = selectThreads(threads, cutoff, exemptionQuery);
+    kept += selection.kept.length;
 
-    // Gmail needs a moment to reflect the change before the next search,
-    // otherwise the same batch can be returned twice.
-    Utilities.sleep(1000);
-    threads = GmailApp.search(query, 0, CONFIG.batchSize);
+    if (selection.remove.length > 0) {
+      recordThreads(selection.remove, runTimestamp);
+      GmailApp.moveThreadsToTrash(selection.remove);
+      total += selection.remove.length;
+
+      // Gmail needs a moment to reflect the change before the next search,
+      // otherwise the same batch can be returned twice.
+      Utilities.sleep(1000);
+    }
+
+    threads = GmailApp.search(query, kept, CONFIG.batchSize);
   }
 
+  Logger.log('Conversations kept after the per-conversation check: ' + kept);
   recordRunSummary(runTimestamp, total, query);
   pruneAuditLog();
 
@@ -91,14 +281,34 @@ function cleanupOldThreads() {
  * Read-only simulation. Reports what the cleanup would remove without
  * touching the mailbox or the audit log.
  *
- * @return {number} Conversations that match the retention query.
+ * Only the first page of candidates is examined, so on a large mailbox the
+ * figure is a lower bound.
+ *
+ * @return {number} Conversations the cleanup would remove, among those examined.
  */
 function dryRun() {
+  var cutoff = retentionCutoff(new Date());
   var query = buildQuery();
-  var threads = GmailApp.search(query, 0, 500);
+  var candidates = GmailApp.search(query, 0, GMAIL_SEARCH_MAX);
+  var selection = selectThreads(candidates, cutoff, buildExemptionQuery());
+  var threads = selection.remove;
 
   Logger.log('Query: ' + query);
-  Logger.log('Matching conversations (up to 500 shown): ' + threads.length);
+  Logger.log(
+    'Candidates examined (at most ' + GMAIL_SEARCH_MAX + '): ' + candidates.length
+  );
+  Logger.log('Kept by the per-conversation check: ' + selection.kept.length);
+
+  for (var k = 0; k < Math.min(selection.kept.length, 15); k++) {
+    Logger.log(
+      '  kept (' +
+        selection.kept[k].reason +
+        '): ' +
+        (selection.kept[k].thread.getFirstMessageSubject() || '(no subject)')
+    );
+  }
+
+  Logger.log('Would be removed: ' + threads.length);
 
   var sample = Math.min(threads.length, 15);
 
