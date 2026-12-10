@@ -134,17 +134,17 @@ function markTrashed(written) {
  * @param {Date} runTimestamp Start time of the run.
  * @param {number} total Conversations removed.
  * @param {string} query Search query used.
- * @param {boolean} complete False when the run stopped at its time budget.
+ * @param {string} stoppedAt The run limit that ended the run, such as
+ *     'time budget', or '' when the run finished.
  */
-function recordRunSummary(runTimestamp, total, query, complete) {
+function recordRunSummary(runTimestamp, total, query, stoppedAt) {
   if (!CONFIG.auditLog) {
     return;
   }
 
-  var outcome =
-    complete === false
-      ? 'Run stopped at its time budget, rest left for the next run: '
-      : 'Run finished: ';
+  var outcome = stoppedAt
+    ? 'Run stopped at its ' + stoppedAt + ', rest left for the next run: '
+    : 'Run finished: ';
 
   getAuditSheet().appendRow([
     runTimestamp,

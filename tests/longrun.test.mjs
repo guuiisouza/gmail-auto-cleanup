@@ -87,3 +87,34 @@ test('an invalid time budget stops the run before any write', () => {
   assert.throws(() => sandbox.cleanupOldThreads(), /maxRunMinutes/);
   assert.deepEqual(state.trashed, []);
 });
+
+test('a run removes no more than the removal cap and writes no row past it', () => {
+  const threads = Array.from({ length: 250 }, (_, i) =>
+    makeThread({ id: 'thread-' + i })
+  );
+  const { sandbox, state } = load({ threads });
+
+  sandbox.CONFIG.batchSize = 100;
+  sandbox.CONFIG.maxRemovalsPerRun = 150;
+  const total = sandbox.cleanupOldThreads();
+
+  assert.equal(total, 150);
+  assert.equal(state.trashed.length, 150);
+  assert.equal(state.appended.filter((r) => r[7] === 'Moved to trash').length, 150);
+  assert.equal(state.appended.filter((r) => r[7] === 'Pending trash').length, 0);
+
+  const summary = state.appended.find((r) => r[7] === 'Summary');
+  assert.match(summary[2], /removal limit/);
+});
+
+test('an invalid removal cap stops the run before any write', () => {
+  for (const cap of [0, -1, 2.5, '200', undefined]) {
+    const { sandbox, state } = load({ threads: [makeThread({ id: 'a' })] });
+
+    sandbox.CONFIG.maxRemovalsPerRun = cap;
+
+    assert.throws(() => sandbox.cleanupOldThreads(), /maxRemovalsPerRun/);
+    assert.deepEqual(state.appended, [], 'cap ' + cap);
+    assert.deepEqual(state.trashed, [], 'cap ' + cap);
+  }
+});

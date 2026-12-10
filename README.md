@@ -68,7 +68,7 @@ conversation before anything happens to it.
 - **Stars and the exemption label always protect.** They are the owner's
   explicit choice about a message, so no setting turns them off. Starred
   conversations need no parameter, and `keepLabel` cannot be empty.
-- **Fail closed.** A retention window, batch size or time budget out of range,
+- **Fail closed.** A retention window, batch size, time budget or removal cap out of range,
   or an exemption label that is empty or does not exist, stops the run before
   anything is written or removed.
 - **A dry run comes first.** `dryRun()` reports what would be removed and
@@ -182,6 +182,7 @@ each run small and means nothing ever sits past its window.
 | `schedule` | `daily` | Trigger frequency: `daily`, `weekly` or `monthly` |
 | `batchSize` | `100` | Conversations handled per iteration, from 1 to 100 |
 | `maxRunMinutes` | `4` | Time budget of one run; no batch starts after it, and the rest waits for the next run |
+| `maxRemovalsPerRun` | `200` | Most conversations one run may remove, a safety catch against a misconfiguration; the rest waits for the next run |
 | `auditLog` | `true` | Write the audit trail to a spreadsheet |
 | `auditLogName` | `Gmail Cleanup Audit Log` | Name of the audit spreadsheet |
 | `auditLogRetentionDays` | `365` | Retention of the audit rows themselves; `0` keeps everything |

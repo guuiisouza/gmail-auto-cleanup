@@ -57,6 +57,10 @@ var CONFIG = {
   // the summary row; 0 handles a single batch per run.
   maxRunMinutes: 4,
 
+  // Most conversations one run may move to the trash. A safety catch against
+  // a misconfiguration: whatever is left waits for the next run.
+  maxRemovalsPerRun: 200,
+
   // Write one row per removed conversation to a spreadsheet in Drive.
   auditLog: true,
 

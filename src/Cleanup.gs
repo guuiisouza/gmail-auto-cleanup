@@ -320,6 +320,14 @@ function validateRunLimits() {
         minutes
     );
   }
+
+  var cap = CONFIG.maxRemovalsPerRun;
+
+  if (typeof cap !== 'number' || cap % 1 !== 0 || cap < 1) {
+    throw new Error(
+      'CONFIG.maxRemovalsPerRun must be a whole number, 1 or more, got: ' + cap
+    );
+  }
 }
 
 /**
@@ -362,7 +370,7 @@ function cleanupOldThreads() {
   var exemptionQuery = buildExemptionQuery();
   var deadline = runTimestamp.getTime() + CONFIG.maxRunMinutes * 60 * 1000;
   var handled = {};
-  var complete = true;
+  var stoppedAt = '';
   var total = 0;
   var kept = 0;
 
@@ -394,19 +402,28 @@ function cleanupOldThreads() {
     var selection = selectThreads(fresh, cutoff, exemptionQuery);
     kept += selection.kept.length;
 
-    if (selection.remove.length > 0) {
-      var written = recordThreads(selection.remove, runTimestamp);
-      GmailApp.moveThreadsToTrash(selection.remove);
+    // The cap is applied before the audit rows are written.
+    var remove = selection.remove.slice(0, CONFIG.maxRemovalsPerRun - total);
+
+    if (remove.length > 0) {
+      var written = recordThreads(remove, runTimestamp);
+      GmailApp.moveThreadsToTrash(remove);
       markTrashed(written);
-      total += selection.remove.length;
+      total += remove.length;
 
       // Gmail needs a moment to reflect the change before the next search,
       // otherwise the same batch can be returned twice.
       Utilities.sleep(1000);
     }
 
+    if (total >= CONFIG.maxRemovalsPerRun) {
+      stoppedAt = 'removal limit';
+      Logger.log('Removal limit reached; the rest is left for the next run.');
+      break;
+    }
+
     if (new Date().getTime() >= deadline) {
-      complete = false;
+      stoppedAt = 'time budget';
       Logger.log('Time budget reached; the rest is left for the next run.');
       break;
     }
@@ -415,7 +432,7 @@ function cleanupOldThreads() {
   }
 
   Logger.log('Conversations kept after the per-conversation check: ' + kept);
-  recordRunSummary(runTimestamp, total, query, complete);
+  recordRunSummary(runTimestamp, total, query, stoppedAt);
   pruneAuditLog();
 
   Logger.log('Conversations moved to trash: ' + total);

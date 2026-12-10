@@ -23,6 +23,7 @@ test('conversations are processed in batches until none are left', () => {
   const { sandbox, state } = load({ threads });
 
   sandbox.CONFIG.batchSize = 100;
+  sandbox.CONFIG.maxRemovalsPerRun = 1000;
   const total = sandbox.cleanupOldThreads();
 
   assert.equal(total, 250);
