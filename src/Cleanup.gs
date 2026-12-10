@@ -60,11 +60,73 @@ function buildQuery() {
     parts.push('-has:attachment');
   }
 
-  if (CONFIG.keepLabel) {
-    parts.push('-label:' + CONFIG.keepLabel.toLowerCase().replace(/\s+/g, '-'));
+  if (exemptionLabelName()) {
+    parts.push('-label:' + searchLabelName(exemptionLabelName()));
   }
 
   return parts.join(' ');
+}
+
+/**
+ * Returns the configured exemption label, without stray whitespace.
+ *
+ * @return {string} The label name, or '' when the exemption is disabled.
+ */
+function exemptionLabelName() {
+  return String(CONFIG.keepLabel || '').trim();
+}
+
+/**
+ * Spells a label name the way Gmail search expects it: lower case, with
+ * spaces and the "/" of nested labels written as hyphens.
+ *
+ * The search term is only a first filter. exemptionReason() also compares the
+ * conversation's label names directly, so a name the search fails to match
+ * still protects its conversations.
+ *
+ * @param {string} name Label name.
+ * @return {string} The name as a search term value.
+ */
+function searchLabelName(name) {
+  return name.toLowerCase().replace(/[\s/]+/g, '-');
+}
+
+/**
+ * Finds a user label by name, ignoring case as Gmail does.
+ *
+ * @param {string} name Label name.
+ * @return {GmailLabel} The label, or null.
+ */
+function findUserLabel(name) {
+  var wanted = name.toLowerCase();
+  var labels = GmailApp.getUserLabels();
+
+  for (var i = 0; i < labels.length; i++) {
+    if (labels[i].getName().toLowerCase() === wanted) {
+      return labels[i];
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Stops the run when the exemption label does not exist. A label that was
+ * renamed or never created would make the exemption silently match nothing,
+ * which is the one failure this routine must never have.
+ */
+function requireExemptionLabel() {
+  var name = exemptionLabelName();
+
+  if (name && !findUserLabel(name)) {
+    throw new Error(
+      'The exemption label "' +
+        name +
+        '" does not exist, so it cannot protect anything. Nothing was ' +
+        'removed. Run setupExemptionLabel(), or set CONFIG.keepLabel to the ' +
+        "label's current name."
+    );
+  }
 }
 
 /**
@@ -129,8 +191,8 @@ function buildExemptionQuery() {
     terms.push('has:attachment');
   }
 
-  if (CONFIG.keepLabel) {
-    terms.push('label:' + CONFIG.keepLabel.toLowerCase().replace(/\s+/g, '-'));
+  if (exemptionLabelName()) {
+    terms.push('label:' + searchLabelName(exemptionLabelName()));
   }
 
   return terms.length > 0 ? '{' + terms.join(' ') + '}' : '';
@@ -156,6 +218,17 @@ function exemptionReason(thread, cutoff, exemptionQuery) {
 
   if (CONFIG.keepImportant && thread.isImportant()) {
     return 'important';
+  }
+
+  var label = exemptionLabelName().toLowerCase();
+
+  if (label) {
+    var labels = thread.getLabels();
+    for (var m = 0; m < labels.length; m++) {
+      if (labels[m].getName().trim().toLowerCase() === label) {
+        return 'exemption label';
+      }
+    }
   }
 
   var messages = thread.getMessages();
@@ -241,6 +314,7 @@ function selectThreads(threads, cutoff, exemptionQuery) {
 function cleanupOldThreads() {
   var runTimestamp = new Date();
   var cutoff = retentionCutoff(runTimestamp);
+  requireExemptionLabel();
   var query = buildQuery();
   var exemptionQuery = buildExemptionQuery();
   var total = 0;
@@ -288,6 +362,7 @@ function cleanupOldThreads() {
  */
 function dryRun() {
   var cutoff = retentionCutoff(new Date());
+  requireExemptionLabel();
   var query = buildQuery();
   var candidates = GmailApp.search(query, 0, GMAIL_SEARCH_MAX);
   var selection = selectThreads(candidates, cutoff, buildExemptionQuery());
@@ -337,18 +412,20 @@ function dryRun() {
  * be shielded from the cleanup straight away.
  */
 function setupExemptionLabel() {
-  if (!CONFIG.keepLabel) {
+  var name = exemptionLabelName();
+
+  if (!name) {
     Logger.log('No exemption label configured.');
     return;
   }
 
-  if (GmailApp.getUserLabelByName(CONFIG.keepLabel)) {
-    Logger.log('Label already exists: ' + CONFIG.keepLabel);
+  if (findUserLabel(name)) {
+    Logger.log('Label already exists: ' + name);
     return;
   }
 
-  GmailApp.createLabel(CONFIG.keepLabel);
-  Logger.log('Label created: ' + CONFIG.keepLabel);
+  GmailApp.createLabel(name);
+  Logger.log('Label created: ' + name);
 }
 
 /**

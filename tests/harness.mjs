@@ -228,6 +228,8 @@ export function load({
       },
       getUserLabelByName: (name) =>
         state.userLabels.includes(name) ? { getName: () => name } : null,
+      getUserLabels: () =>
+        state.userLabels.map((name) => ({ getName: () => name })),
       createLabel: (name) => {
         state.createdLabel = name;
         state.userLabels.push(name);
