@@ -85,6 +85,20 @@ test('one starred message protects the whole conversation', () => {
   assert.deepEqual(state.trashed, []);
 });
 
+test('a starred conversation is kept even with keepStarred set to false', () => {
+  const thread = makeThread({
+    id: 'a',
+    messages: [received(), { date: daysAgo(390), starred: true }]
+  });
+  const { sandbox, state } = load({ threads: [thread] });
+
+  // A leftover setting from an older Config.gs must not turn the star off.
+  sandbox.CONFIG.keepStarred = false;
+  sandbox.cleanupOldThreads();
+
+  assert.deepEqual(state.trashed, []);
+});
+
 test('one important message protects the whole conversation', () => {
   const thread = makeThread({
     id: 'a',

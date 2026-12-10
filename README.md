@@ -65,9 +65,12 @@ conversation before anything happens to it.
   exemption label or (when configured) an attachment. The check combines the
   conversation's own flags with a positive Gmail search narrowed to its
   dates, and an inconclusive answer keeps the conversation.
+- **Stars and the exemption label always protect.** They are the owner's
+  explicit choice about a message, so no setting turns them off. Starred
+  conversations need no parameter, and `keepLabel` cannot be empty.
 - **Fail closed.** A retention window, batch size or time budget out of range,
-  or an exemption label that does not exist, stops the run before anything is
-  written or removed.
+  or an exemption label that is empty or does not exist, stops the run before
+  anything is written or removed.
 - **A dry run comes first.** `dryRun()` reports what would be removed and
   performs no write of any kind.
 
@@ -170,13 +173,12 @@ each run small and means nothing ever sits past its window.
 | Parameter | Default | Description |
 |---|---|---|
 | `retention` | `6m` | Retention window, in Gmail search syntax (`30d`, `6m`, `1y`) |
-| `keepStarred` | `true` | Never remove starred conversations |
 | `keepSent` | `true` | Never remove sent mail |
 | `keepDrafts` | `true` | Never remove drafts |
-| `keepImportant` | `true` | Never remove conversations Gmail marks as important |
+| `keepImportant` | `true` | Never remove conversations Gmail marks as important (Gmail's guess, so it can be turned off) |
 | `keepWithAttachment` | `false` | Never remove conversations carrying an attachment |
 | `inboxOnly` | `false` | Restrict the scope to conversations that reached the inbox |
-| `keepLabel` | `Guardar` | Label that exempts a conversation; empty disables the exemption |
+| `keepLabel` | `Guardar` | Label that exempts a conversation; required, an empty value stops the run |
 | `schedule` | `daily` | Trigger frequency: `daily`, `weekly` or `monthly` |
 | `batchSize` | `100` | Conversations handled per iteration, from 1 to 100 |
 | `maxRunMinutes` | `4` | Time budget of one run; no batch starts after it, and the rest waits for the next run |

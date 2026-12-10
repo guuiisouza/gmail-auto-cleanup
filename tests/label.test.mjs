@@ -55,11 +55,13 @@ test('the dry run refuses a missing exemption label too', () => {
   assert.throws(() => sandbox.dryRun(), /Guardar/);
 });
 
-test('an empty exemption label disables the check instead of failing', () => {
-  const { sandbox, state } = load({ threads: [makeThread({ id: 'a' })], labels: [] });
+test('an empty exemption label stops the run before anything is removed', () => {
+  const { sandbox, state } = load({ threads: [makeThread({ id: 'a' })] });
 
-  sandbox.CONFIG.keepLabel = '';
+  sandbox.CONFIG.keepLabel = ' ';
 
-  assert.equal(sandbox.cleanupOldThreads(), 1);
-  assert.deepEqual(state.trashed, ['a']);
+  assert.throws(() => sandbox.cleanupOldThreads(), /keepLabel/);
+  assert.throws(() => sandbox.dryRun(), /keepLabel/);
+  assert.deepEqual(state.trashed, []);
+  assert.deepEqual(state.appended, []);
 });

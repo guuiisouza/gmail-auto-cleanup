@@ -11,14 +11,11 @@ test('query applies the retention window and skips trash and spam', () => {
   assert.match(query, /-in:spam/);
 });
 
-test('query exempts starred conversations when configured', () => {
+test('query always exempts starred conversations', () => {
   const { sandbox } = load();
 
-  sandbox.CONFIG.keepStarred = true;
   assert.match(sandbox.buildQuery(), /-is:starred/);
-
-  sandbox.CONFIG.keepStarred = false;
-  assert.doesNotMatch(sandbox.buildQuery(), /-is:starred/);
+  assert.match(sandbox.buildExemptionQuery(), /is:starred/);
 });
 
 test('query exempts the configured label, normalised for search syntax', () => {
@@ -79,21 +76,19 @@ test('inbox-only mode narrows the scope to conversations that were received', ()
   assert.match(sandbox.buildQuery(), /in:inbox/);
 });
 
-test('every exemption can be turned off, leaving the retention window alone', () => {
+test('the optional exemptions can be turned off, leaving star and label', () => {
   const { sandbox } = load();
 
   Object.assign(sandbox.CONFIG, {
     keepSent: false,
     keepDrafts: false,
-    keepStarred: false,
     keepImportant: false,
     keepWithAttachment: false,
-    keepLabel: '',
     inboxOnly: false
   });
 
   assert.equal(
     sandbox.buildQuery(),
-    'older_than:6m -in:trash -in:spam'
+    'older_than:6m -in:trash -in:spam -is:starred -label:guardar'
   );
 });

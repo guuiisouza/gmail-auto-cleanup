@@ -48,9 +48,7 @@ function buildQuery() {
     parts.push('-in:drafts');
   }
 
-  if (CONFIG.keepStarred) {
-    parts.push('-is:starred');
-  }
+  parts.push('-is:starred');
 
   if (CONFIG.keepImportant) {
     parts.push('-is:important');
@@ -111,14 +109,22 @@ function findUserLabel(name) {
 }
 
 /**
- * Stops the run when the exemption label does not exist. A label that was
- * renamed or never created would make the exemption silently match nothing,
- * which is the one failure this routine must never have.
+ * Stops the run when the exemption label is not configured or does not
+ * exist. A label that was emptied, renamed or never created would make the
+ * exemption silently match nothing, which is the one failure this routine
+ * must never have.
  */
 function requireExemptionLabel() {
   var name = exemptionLabelName();
 
-  if (name && !findUserLabel(name)) {
+  if (!name) {
+    throw new Error(
+      'CONFIG.keepLabel is empty. The exemption label cannot be turned off. ' +
+        'Nothing was removed.'
+    );
+  }
+
+  if (!findUserLabel(name)) {
     throw new Error(
       'The exemption label "' +
         name +
@@ -179,9 +185,7 @@ function buildExemptionQuery() {
     terms.push('in:drafts');
   }
 
-  if (CONFIG.keepStarred) {
-    terms.push('is:starred');
-  }
+  terms.push('is:starred');
 
   if (CONFIG.keepImportant) {
     terms.push('is:important');
@@ -222,7 +226,9 @@ function exemptionReason(thread, cutoff, exemptionQuery) {
     return 'recent message';
   }
 
-  if (CONFIG.keepStarred && thread.hasStarredMessages()) {
+  // Stars and the exemption label are the owner's explicit choice about a
+  // message, so no configuration turns them off.
+  if (thread.hasStarredMessages()) {
     return 'starred';
   }
 
@@ -231,13 +237,11 @@ function exemptionReason(thread, cutoff, exemptionQuery) {
   }
 
   var label = exemptionLabelName().toLowerCase();
+  var labels = thread.getLabels();
 
-  if (label) {
-    var labels = thread.getLabels();
-    for (var m = 0; m < labels.length; m++) {
-      if (labels[m].getName().trim().toLowerCase() === label) {
-        return 'exemption label';
-      }
+  for (var m = 0; m < labels.length; m++) {
+    if (labels[m].getName().trim().toLowerCase() === label) {
+      return 'exemption label';
     }
   }
 
@@ -247,7 +251,7 @@ function exemptionReason(thread, cutoff, exemptionQuery) {
     if (CONFIG.keepDrafts && messages[i].isDraft()) {
       return 'draft';
     }
-    if (CONFIG.keepStarred && messages[i].isStarred()) {
+    if (messages[i].isStarred()) {
       return 'starred';
     }
     if (CONFIG.keepWithAttachment && messages[i].getAttachments().length > 0) {

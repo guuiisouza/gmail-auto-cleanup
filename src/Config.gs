@@ -8,9 +8,6 @@ var CONFIG = {
   // Retention window, in Gmail search syntax: 30d, 6m, 1y.
   retention: '6m',
 
-  // Starred conversations are never removed.
-  keepStarred: true,
-
   // Conversations the owner took part in are never removed. Sent mail is a
   // record of what the owner said and claimed, and it is frequently the only
   // copy, so it is out of scope by default.
@@ -19,7 +16,11 @@ var CONFIG = {
   // Drafts are never removed: an unsent draft is work in progress.
   keepDrafts: true,
 
-  // Conversations Gmail marks as important are never removed.
+  // Starred conversations are always kept. Not configurable: a star is the
+  // owner's explicit choice about a message.
+
+  // Conversations Gmail marks as important are never removed. Configurable,
+  // because "important" is Gmail's guess rather than the owner's choice.
   keepImportant: true,
 
   // Conversations carrying an attachment are never removed. Off by default,
@@ -33,8 +34,8 @@ var CONFIG = {
   // filtered straight into a label.
   inboxOnly: false,
 
-  // Conversations carrying this label are never removed. Leave empty to
-  // disable the exemption.
+  // Conversations carrying this label are never removed. Required: it cannot
+  // be left empty, and a label that does not exist stops the run.
   keepLabel: 'Guardar',
 
   // How often the trigger runs: 'daily', 'weekly' or 'monthly'.
