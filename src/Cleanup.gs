@@ -199,6 +199,16 @@ function buildExemptionQuery() {
 }
 
 /**
+ * Formats a date the way Gmail search expects it in after: and before:.
+ *
+ * @param {Date} date The date.
+ * @return {string} The date as YYYY/MM/DD, in the script's time zone.
+ */
+function searchDate(date) {
+  return Utilities.formatDate(date, Session.getScriptTimeZone(), 'yyyy/MM/dd');
+}
+
+/**
  * Decides whether a candidate conversation must be kept, looking at the
  * conversation as a whole rather than at the message that matched the search.
  *
@@ -249,6 +259,9 @@ function exemptionReason(thread, cutoff, exemptionQuery) {
   // GmailApp exposes no "sent" flag on a message, so Gmail itself is asked
   // whether this conversation holds any protected message. The search is
   // narrowed to the conversation's own dates, padded by a day either side.
+  // Gmail matches nothing for after:/before: given as Unix seconds, so the
+  // dates go in as YYYY/MM/DD. after: includes its day and before: excludes
+  // its day, hence two days past the last message to keep a day of padding.
   var first = messages[0].getDate().getTime();
   var last = thread.getLastMessageDate().getTime();
 
@@ -256,13 +269,13 @@ function exemptionReason(thread, cutoff, exemptionQuery) {
     first = Math.min(first, messages[j].getDate().getTime());
   }
 
-  var day = 24 * 60 * 60;
+  var day = 24 * 60 * 60 * 1000;
   var query =
     exemptionQuery +
     ' after:' +
-    (Math.floor(first / 1000) - day) +
+    searchDate(new Date(first - day)) +
     ' before:' +
-    (Math.ceil(last / 1000) + day);
+    searchDate(new Date(last + 2 * day));
   var matches = GmailApp.search(query, 0, GMAIL_SEARCH_MAX);
   var id = thread.getId();
 

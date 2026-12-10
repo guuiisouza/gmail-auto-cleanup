@@ -56,6 +56,23 @@ test('an old conversation holding a sent message is a candidate kept as protecte
   assert.equal(reason, 'protected message');
 });
 
+test('a sent message at either end of the conversation is found by the date range', () => {
+  for (const messages of [
+    [{ date: new Date('2024-03-10T00:00:00Z'), sent: true }, received(new Date('2024-03-12T12:00:00Z'))],
+    [received(new Date('2024-03-10T00:00:00Z')), { date: new Date('2024-03-12T23:59:59Z'), sent: true }]
+  ]) {
+    const thread = makeThread({ id: 'a', messages });
+    const { sandbox } = load({ threads: [thread] });
+
+    const reason = sandbox.exemptionReason(
+      thread,
+      sandbox.retentionCutoff(new Date()),
+      sandbox.buildExemptionQuery()
+    );
+    assert.equal(reason, 'protected message');
+  }
+});
+
 test('one starred message protects the whole conversation', () => {
   const thread = makeThread({
     id: 'a',

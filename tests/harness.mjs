@@ -313,7 +313,11 @@ export function load({
     },
     Utilities: {
       sleep: () => {},
-      formatDate: (date) => date.toISOString().slice(0, 10)
+      // Honours the yyyy, MM and dd tokens, in UTC.
+      formatDate: (date, timeZone, format) => {
+        const [y, m, d] = date.toISOString().slice(0, 10).split('-');
+        return format.replace('yyyy', y).replace('MM', m).replace('dd', d);
+      }
     },
     Session: { getScriptTimeZone: () => 'America/Sao_Paulo' },
     Logger: {
