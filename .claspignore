@@ -1,0 +1,13 @@
+# Everything is excluded, then only what Apps Script runs is let back in:
+# the manifest and the .gs sources.
+**/**
+!appsscript.json
+!src/
+!src/*.gs
+
+# Never uploaded, even if a rule above changes.
+node_modules/**
+tests/**
+.git/**
+.github/**
+.vscode/**
