@@ -1,0 +1,104 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { load, makeThread } from './harness.mjs';
+
+test('every matching conversation is moved to the trash', () => {
+  const threads = [
+    makeThread({ id: 'a' }),
+    makeThread({ id: 'b' }),
+    makeThread({ id: 'c' })
+  ];
+  const { sandbox, state } = load({ threads });
+
+  const total = sandbox.cleanupOldThreads();
+
+  assert.equal(total, 3);
+  assert.deepEqual(state.trashed, ['a', 'b', 'c']);
+});
+
+test('conversations are processed in batches until none are left', () => {
+  const threads = Array.from({ length: 250 }, (_, i) =>
+    makeThread({ id: 'thread-' + i })
+  );
+  const { sandbox, state } = load({ threads });
+
+  sandbox.CONFIG.batchSize = 100;
+  const total = sandbox.cleanupOldThreads();
+
+  assert.equal(total, 250);
+  assert.equal(state.trashed.length, 250);
+});
+
+test('an empty mailbox is a no-op', () => {
+  const { sandbox, state } = load({ threads: [] });
+
+  assert.equal(sandbox.cleanupOldThreads(), 0);
+  assert.deepEqual(state.trashed, []);
+});
+
+test('each removed conversation is recorded before it is trashed', () => {
+  const threads = [
+    makeThread({
+      id: 'a',
+      subject: 'Invoice',
+      from: 'billing@example.com',
+      labels: ['Finance']
+    })
+  ];
+  const { sandbox, state } = load({ threads });
+
+  sandbox.CONFIG.auditLog = true;
+  sandbox.cleanupOldThreads();
+
+  const row = state.appended.find((r) => r[1] === 'a');
+  assert.ok(row, 'the conversation should appear in the audit log');
+  assert.equal(row[2], 'Invoice');
+  assert.equal(row[3], 'billing@example.com');
+  assert.equal(row[6], 'Finance');
+  assert.equal(row[7], 'Moved to trash');
+});
+
+test('a conversation with no subject is still recorded', () => {
+  const threads = [makeThread({ id: 'a', subject: '' })];
+  const { sandbox, state } = load({ threads });
+
+  sandbox.cleanupOldThreads();
+
+  const row = state.appended.find((r) => r[1] === 'a');
+  assert.equal(row[2], '(no subject)');
+});
+
+test('the run summary reports the total and the query used', () => {
+  const threads = [makeThread({ id: 'a' }), makeThread({ id: 'b' })];
+  const { sandbox, state } = load({ threads });
+
+  sandbox.cleanupOldThreads();
+
+  const summary = state.appended.find((r) => r[7] === 'Summary');
+  assert.ok(summary, 'a summary row should be written');
+  assert.match(summary[2], /2 conversation\(s\) removed/);
+  assert.match(summary[6], /older_than:/);
+});
+
+test('disabling the audit log writes nothing to the spreadsheet', () => {
+  const threads = [makeThread({ id: 'a' })];
+  const { sandbox, state } = load({ threads });
+
+  sandbox.CONFIG.auditLog = false;
+  sandbox.cleanupOldThreads();
+
+  assert.deepEqual(state.appended, []);
+  assert.deepEqual(state.createdSpreadsheets, []);
+  assert.deepEqual(state.trashed, ['a']);
+});
+
+test('the dry run reports matches without touching the mailbox', () => {
+  const threads = [makeThread({ id: 'a' }), makeThread({ id: 'b' })];
+  const { sandbox, state } = load({ threads });
+
+  const found = sandbox.dryRun();
+
+  assert.equal(found, 2);
+  assert.deepEqual(state.trashed, []);
+  assert.deepEqual(state.appended, []);
+});

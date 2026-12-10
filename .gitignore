@@ -1,0 +1,10 @@
+node_modules/
+
+# clasp credentials and project binding
+.clasp.json
+.clasprc.json
+
+# local environment
+.env
+*.log
+.DS_Store
