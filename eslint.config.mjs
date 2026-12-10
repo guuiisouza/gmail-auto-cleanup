@@ -13,6 +13,7 @@ export default [
         ...gasPlugin.environments.googleappsscript.globals,
         CONFIG: 'readonly',
         LOG_HEADERS: 'readonly',
+        SCRIPT_VERSION: 'readonly',
         buildQuery: 'readonly',
         getAuditSheet: 'readonly',
         recordThreads: 'readonly',

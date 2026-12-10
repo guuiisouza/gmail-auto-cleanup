@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { load, makeThread } from './harness.mjs';
 
 test('every matching conversation is moved to the trash', () => {
@@ -102,4 +103,21 @@ test('the dry run reports matches without touching the mailbox', () => {
   assert.equal(found, 2);
   assert.deepEqual(state.trashed, []);
   assert.deepEqual(state.appended, []);
+});
+
+test('the script version is logged first and recorded in the summary', () => {
+  const { version } = JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+  );
+
+  const run = load({ threads: [makeThread({ id: 'a' })] });
+  assert.equal(run.sandbox.SCRIPT_VERSION, version);
+  run.sandbox.cleanupOldThreads();
+  assert.equal(run.state.logs[0], 'gmail-auto-cleanup ' + version);
+  const summary = run.state.appended.find((r) => r[7] === 'Summary');
+  assert.ok(summary[2].includes('script version ' + version), summary[2]);
+
+  const dry = load({ threads: [makeThread({ id: 'a' })] });
+  dry.sandbox.dryRun();
+  assert.equal(dry.state.logs[0], 'gmail-auto-cleanup ' + version);
 });

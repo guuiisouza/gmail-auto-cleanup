@@ -149,7 +149,10 @@ function recordRunSummary(runTimestamp, total, query, stoppedAt) {
   getAuditSheet().appendRow([
     runTimestamp,
     '',
-    outcome + total + ' conversation(s) removed',
+    outcome +
+      total +
+      ' conversation(s) removed, script version ' +
+      SCRIPT_VERSION,
     '',
     new Date(),
     '',

@@ -1,6 +1,6 @@
 {
   "name": "gmail-auto-cleanup",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Retention policy for Gmail, as a scheduled Google Apps Script routine",
   "private": true,
   "author": "Guilherme Lemos de Souza",

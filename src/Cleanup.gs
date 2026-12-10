@@ -17,6 +17,11 @@
  * removed, and any doubt keeps it.
  */
 
+// Version of the script, logged first by dryRun() and cleanupOldThreads() and
+// recorded in the audit summary, to tell which code Apps Script actually ran.
+// Keep it equal to the version in package.json.
+var SCRIPT_VERSION = '1.1.0';
+
 // Largest result page GmailApp.search returns. A limit of the API, not a
 // policy parameter.
 var GMAIL_SEARCH_MAX = 500;
@@ -362,6 +367,7 @@ function selectThreads(threads, cutoff, exemptionQuery) {
  * @return {number} Conversations removed.
  */
 function cleanupOldThreads() {
+  Logger.log('gmail-auto-cleanup ' + SCRIPT_VERSION);
   var runTimestamp = new Date();
   var cutoff = retentionCutoff(runTimestamp);
   validateRunLimits();
@@ -449,6 +455,7 @@ function cleanupOldThreads() {
  * @return {number} Conversations the cleanup would remove, among those examined.
  */
 function dryRun() {
+  Logger.log('gmail-auto-cleanup ' + SCRIPT_VERSION);
   var cutoff = retentionCutoff(new Date());
   requireExemptionLabel();
   var query = buildQuery();

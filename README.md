@@ -215,8 +215,8 @@ One row per removed conversation, written before the removal:
 | Labels | Labels the conversation carried |
 | Action | `Pending trash` until the trash call returns, then `Moved to trash`; `Summary` for the closing row |
 
-Each run ends with a summary row carrying the total removed and the exact
-query used, so a run can be reproduced from its own log. A run that reaches
+Each run ends with a summary row carrying the total removed, the script
+version and the exact query used, so a run can be reproduced from its own log. A run that reaches
 its time budget says so in the summary. A row left as `Pending trash` means
 the run stopped between writing the row and trashing the conversation. The spreadsheet id is
 kept in script properties, so the same sheet is reused across runs; if it is
@@ -241,7 +241,7 @@ Implemented:
 - Trigger installation by code at a configurable frequency, which replaces a
   previous trigger instead of stacking duplicates and rejects an unknown
   frequency instead of silently installing nothing
-- 56 automated tests against stubbed Google services, plus lint
+- 63 automated tests against stubbed Google services, plus lint
 - CI on every push and pull request to `main`
 
 ## Roadmap
