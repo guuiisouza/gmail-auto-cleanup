@@ -38,6 +38,24 @@ test('a conversation the owner replied to is kept, with the reply', () => {
   assert.deepEqual(state.trashed, []);
 });
 
+test('an old conversation holding a sent message is a candidate kept as protected', () => {
+  const thread = makeThread({
+    id: 'a',
+    messages: [received(), { date: daysAgo(390), sent: true }]
+  });
+  const { sandbox } = load({ threads: [thread] });
+
+  const candidates = sandbox.GmailApp.search(sandbox.buildQuery(), 0, 500);
+  assert.deepEqual(candidates.map((t) => t.getId()), ['a']);
+
+  const reason = sandbox.exemptionReason(
+    thread,
+    sandbox.retentionCutoff(new Date()),
+    sandbox.buildExemptionQuery()
+  );
+  assert.equal(reason, 'protected message');
+});
+
 test('one starred message protects the whole conversation', () => {
   const thread = makeThread({
     id: 'a',
