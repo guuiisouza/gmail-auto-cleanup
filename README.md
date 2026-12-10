@@ -29,31 +29,45 @@ project treats that risk as the requirement rather than a detail.
 conversation it has not recorded first.**
 
 ```
-Config -> query -> batch of threads -> audit log -> trash
+Config -> query -> candidates -> per-conversation check -> audit log -> trash
 ```
 
-The policy is one search query, built from the configuration. With the
-defaults it reads:
+The search query, built from the configuration, proposes candidates. With
+the defaults it reads:
 
 ```
 older_than:6m -in:trash -in:spam -in:sent -in:drafts
               -is:starred -is:important -label:guardar
 ```
 
+Gmail evaluates that query against individual messages and returns the whole
+conversation when any one message matches, while moving a conversation to the
+trash removes every message in it. On its own, the query would let an old
+received message drag the owner's reply, a starred message or yesterday's
+answer into the trash. Each candidate is therefore checked again as a whole
+conversation before anything happens to it.
+
 - **Trash, not delete.** Conversations are moved to the trash, where Gmail
   keeps them for 30 days. Every run has a 30-day recovery window, so a
   misconfigured retention window is recoverable instead of final.
 - **Record before removing.** Each batch is written to the audit spreadsheet
-  before `moveThreadsToTrash` is called. If the run fails halfway, what was
-  removed is already known.
+  as `Pending trash` before `moveThreadsToTrash` is called, and marked
+  `Moved to trash` once the call returns. If the run stops in between, the log
+  shows exactly which conversations were about to go and never claims a
+  removal that did not happen.
 - **The owner's own mail is out of scope.** Sent mail and drafts are excluded
   by default. They are a record of what the owner said and claimed, and
   frequently the only copy of it, so an age-based policy has no business
   touching them.
-- **Exemptions are declared, not inferred.** Starred conversations,
-  conversations Gmail marks as important, and conversations carrying the
-  exemption label are excluded in the search query itself, so an exempt
-  conversation is never fetched as a candidate.
+- **One protected message protects the conversation.** A candidate is kept
+  if its last message is inside the retention window, or if any of its
+  messages is sent by the owner, a draft, starred, important, carries the
+  exemption label or (when configured) an attachment. The check combines the
+  conversation's own flags with a positive Gmail search narrowed to its
+  dates, and an inconclusive answer keeps the conversation.
+- **Fail closed.** A retention window, batch size or time budget out of range,
+  or an exemption label that does not exist, stops the run before anything is
+  written or removed.
 - **A dry run comes first.** `dryRun()` reports what would be removed and
   performs no write of any kind.
 
@@ -101,6 +115,11 @@ Stubbed GmailApp / SpreadsheetApp -> same .gs sources -> assertions
 whose globals are stand-ins for the Google services. The code under test is
 the code that gets deployed; only the platform underneath it is replaced.
 
+The stubbed search reproduces Gmail's semantics: each term is evaluated
+against individual messages, and a conversation is returned when any one of
+its messages matches. That is what lets the suite reproduce a conversation
+being dragged into the trash by one old message.
+
 This means the suite needs no Google account, no credentials, no network and
 no HTTP mocking, so it is fast and deterministic. It also means the safety
 properties above can be asserted: that the dry run writes nothing, that the
@@ -111,7 +130,7 @@ have not grown.
 ```bash
 npm ci
 npm run lint
-npm test          # 33 tests
+npm test          # 56 tests
 npm run check     # lint and tests, as CI runs them
 ```
 
@@ -129,7 +148,8 @@ only to run the lint and the tests locally.
 4. Run `setupExemptionLabel()` to create the exemption label, then label the
    conversations that must never be removed.
 5. Run `dryRun()`. Nothing is modified: the log shows the query used, how many
-   conversations match and a sample of them.
+   candidates were examined (at most 500), which were kept and why, and a
+   sample of what would be removed.
 6. When the number looks right, run `cleanupOldThreads()` once and grant the
    requested scopes.
 7. Run `installTrigger()` once. From then on the routine runs unattended at
@@ -158,7 +178,8 @@ each run small and means nothing ever sits past its window.
 | `inboxOnly` | `false` | Restrict the scope to conversations that reached the inbox |
 | `keepLabel` | `Guardar` | Label that exempts a conversation; empty disables the exemption |
 | `schedule` | `daily` | Trigger frequency: `daily`, `weekly` or `monthly` |
-| `batchSize` | `100` | Conversations handled per iteration |
+| `batchSize` | `100` | Conversations handled per iteration, from 1 to 100 |
+| `maxRunMinutes` | `4` | Time budget of one run; no batch starts after it, and the rest waits for the next run |
 | `auditLog` | `true` | Write the audit trail to a spreadsheet |
 | `auditLogName` | `Gmail Cleanup Audit Log` | Name of the audit spreadsheet |
 | `auditLogRetentionDays` | `365` | Retention of the audit rows themselves; `0` keeps everything |
@@ -189,10 +210,12 @@ One row per removed conversation, written before the removal:
 | Last message date | Date the retention window was measured against |
 | Messages | Number of messages in the conversation |
 | Labels | Labels the conversation carried |
-| Action | `Moved to trash`, or `Summary` for the closing row |
+| Action | `Pending trash` until the trash call returns, then `Moved to trash`; `Summary` for the closing row |
 
 Each run ends with a summary row carrying the total removed and the exact
-query used, so a run can be reproduced from its own log. The spreadsheet id is
+query used, so a run can be reproduced from its own log. A run that reaches
+its time budget says so in the summary. A row left as `Pending trash` means
+the run stopped between writing the row and trashing the conversation. The spreadsheet id is
 kept in script properties, so the same sheet is reused across runs; if it is
 deleted, the next run creates a new one instead of failing.
 
@@ -205,17 +228,17 @@ Implemented:
 
 - Retention policy driven entirely by configuration, with no literal values in
   the routine
-- Sent mail, drafts, starred, important and label-based exemptions, all applied
-  in the search query rather than filtered afterwards
-- Batch processing, which keeps a run inside the Apps Script execution quota on
-  large mailboxes
+- Sent mail, drafts, starred, important and label-based exemptions, checked
+  per conversation so that one protected message protects the whole thread
+- Batch processing under a time budget, which ends each run before the Apps
+  Script execution limit and leaves the rest for the next run
 - Audit spreadsheet with per-conversation rows, a run summary, reuse across
   runs, recovery from a deleted sheet, and pruning of its own old rows
 - Read-only dry run, asserted to perform no write
 - Trigger installation by code at a configurable frequency, which replaces a
   previous trigger instead of stacking duplicates and rejects an unknown
   frequency instead of silently installing nothing
-- 33 automated tests against stubbed Google services, plus lint
+- 56 automated tests against stubbed Google services, plus lint
 - CI on every push and pull request to `main`
 
 ## Roadmap
@@ -240,7 +263,7 @@ Implemented:
 
 | Job | What it proves |
 |---|---|
-| `quality` | `npm run lint` (ESLint 9, flat config) and `npm test` (33 tests against stubbed Google services), on Node.js 22 |
+| `quality` | `npm run lint` (ESLint 9, flat config) and `npm test` (56 tests against stubbed Google services), on Node.js 22 |
 | `manifest` | `appsscript.json` is valid JSON, and no credential file (`.clasp.json`, `.clasprc.json`, `.env`) is tracked by git |
 
 The pipeline uses no secret, the `GITHUB_TOKEN` is limited to
@@ -270,15 +293,18 @@ The pipeline uses no secret, the `GITHUB_TOKEN` is limited to
 
 - Retention is measured per conversation, by its last message: a thread kept
   alive by a recent reply is not removed even if it started years ago.
-- A received conversation the owner replied to is normally in Sent as well, so
-  `keepSent` leaves it out of scope. An age-based policy cannot distinguish a
-  reply worth keeping from a reply worth dropping, and the project errs towards
-  keeping.
+- A conversation the owner replied to is kept whole while `keepSent` is on. An
+  age-based policy cannot distinguish a reply worth keeping from a reply worth
+  dropping, and the project errs towards keeping.
+- Each candidate costs one extra Gmail search, so a run handles fewer
+  conversations per minute; a large backlog is spread over several runs.
 - Conversations in the trash and in spam are left to Gmail's own expiry.
-- The exemption label is matched by the normalised label name, so renaming the
-  label in Gmail requires updating `Config.gs`.
-- The audit trail is append-only and lives in the same Google account as the
-  mailbox it describes; it is not tamper-evident.
+- The exemption label is matched by name, ignoring case. Renaming the label in
+  Gmail stops the routine until `Config.gs` is updated, rather than leaving the
+  conversations unprotected.
+- The audit trail is append-only apart from the action of a pending row, and
+  lives in the same Google account as the mailbox it describes; it is not
+  tamper-evident.
 - There is no undo command: recovery is done through Gmail's trash, within its
   30-day window.
 
@@ -287,12 +313,6 @@ The pipeline uses no secret, the `GITHUB_TOKEN` is limited to
 Proprietary, all rights reserved. Viewing and running the code to evaluate the
 author's work is permitted; reuse is not. See [LICENSE](LICENSE). Third-party
 development tooling keeps its own license: see [NOTICE.md](NOTICE.md).
-
-## Working on this project
-
-`PROMPT.md` holds the brief used when a coding assistant works on this
-repository: the authorship rules, the Apps Script constraints and the review
-priorities, starting with the destructive behaviour.
 
 ## Author
 
