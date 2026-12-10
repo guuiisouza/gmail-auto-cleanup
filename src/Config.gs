@@ -46,9 +46,15 @@ var CONFIG = {
   // sits past its window.
   schedule: 'daily',
 
-  // Conversations handled per iteration. Keeps a single execution well
-  // inside the Apps Script runtime quota on large mailboxes.
+  // Conversations handled per iteration, from 1 to 100: Gmail moves at most
+  // 100 conversations to the trash per call.
   batchSize: 100,
+
+  // Time budget of one run, in minutes. No new batch starts after it, and
+  // whatever is left is handled by the next run. Apps Script stops an
+  // execution at 6 minutes, so the budget leaves room for the last batch and
+  // the summary row; 0 handles a single batch per run.
+  maxRunMinutes: 4,
 
   // Write one row per removed conversation to a spreadsheet in Drive.
   auditLog: true,

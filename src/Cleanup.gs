@@ -281,6 +281,28 @@ function exemptionReason(thread, cutoff, exemptionQuery) {
 }
 
 /**
+ * Stops the run before any write when a run limit is out of range.
+ */
+function validateRunLimits() {
+  var size = CONFIG.batchSize;
+
+  if (typeof size !== 'number' || size % 1 !== 0 || size < 1 || size > 100) {
+    throw new Error(
+      'CONFIG.batchSize must be a whole number from 1 to 100, got: ' + size
+    );
+  }
+
+  var minutes = CONFIG.maxRunMinutes;
+
+  if (typeof minutes !== 'number' || !(minutes >= 0)) {
+    throw new Error(
+      'CONFIG.maxRunMinutes must be a number of minutes, 0 or more, got: ' +
+        minutes
+    );
+  }
+}
+
+/**
  * Splits a batch of candidates into conversations to remove and conversations
  * to keep.
  *
@@ -314,9 +336,13 @@ function selectThreads(threads, cutoff, exemptionQuery) {
 function cleanupOldThreads() {
   var runTimestamp = new Date();
   var cutoff = retentionCutoff(runTimestamp);
+  validateRunLimits();
   requireExemptionLabel();
   var query = buildQuery();
   var exemptionQuery = buildExemptionQuery();
+  var deadline = runTimestamp.getTime() + CONFIG.maxRunMinutes * 60 * 1000;
+  var handled = {};
+  var complete = true;
   var total = 0;
   var kept = 0;
 
@@ -327,7 +353,25 @@ function cleanupOldThreads() {
   var threads = GmailApp.search(query, kept, CONFIG.batchSize);
 
   while (threads.length > 0) {
-    var selection = selectThreads(threads, cutoff, exemptionQuery);
+    // Gmail can return a conversation again before it reflects the trash.
+    // Each one is handled once per run, and a page holding nothing new ends
+    // the run instead of looping.
+    var fresh = [];
+
+    for (var i = 0; i < threads.length; i++) {
+      var id = threads[i].getId();
+      if (!handled[id]) {
+        handled[id] = true;
+        fresh.push(threads[i]);
+      }
+    }
+
+    if (fresh.length === 0) {
+      Logger.log('The search returned only conversations already handled.');
+      break;
+    }
+
+    var selection = selectThreads(fresh, cutoff, exemptionQuery);
     kept += selection.kept.length;
 
     if (selection.remove.length > 0) {
@@ -341,11 +385,17 @@ function cleanupOldThreads() {
       Utilities.sleep(1000);
     }
 
+    if (new Date().getTime() >= deadline) {
+      complete = false;
+      Logger.log('Time budget reached; the rest is left for the next run.');
+      break;
+    }
+
     threads = GmailApp.search(query, kept, CONFIG.batchSize);
   }
 
   Logger.log('Conversations kept after the per-conversation check: ' + kept);
-  recordRunSummary(runTimestamp, total, query);
+  recordRunSummary(runTimestamp, total, query, complete);
   pruneAuditLog();
 
   Logger.log('Conversations moved to trash: ' + total);
