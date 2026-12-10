@@ -89,6 +89,15 @@ function olderThanMs(value) {
   return Number(match[1]) * unit * DAY;
 }
 
+/** Midnight (UTC) of a YYYY/MM/DD search date, in milliseconds. */
+function searchDay(value) {
+  const match = /^(\d{4})\/(\d{2})\/(\d{2})$/.exec(value);
+  if (!match) {
+    throw new Error('stub: unsupported date value ' + value);
+  }
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
 /** Whether one message satisfies one search term. */
 function messageMatches(term, message, thread) {
   if (term.startsWith('-')) {
@@ -107,10 +116,12 @@ function messageMatches(term, message, thread) {
   switch (key + ':' + (key === 'in' || key === 'is' || key === 'has' ? value : '')) {
     case 'older_than:':
       return message.date.getTime() < Date.now() - olderThanMs(value);
+    // Gmail matches nothing for a Unix timestamp here, so only YYYY/MM/DD is
+    // accepted. after: includes the given day, before: excludes it.
     case 'after:':
-      return message.date.getTime() / 1000 > Number(value);
+      return message.date.getTime() >= searchDay(value);
     case 'before:':
-      return message.date.getTime() / 1000 < Number(value);
+      return message.date.getTime() < searchDay(value);
     case 'label:':
       return thread._labels.some((l) => searchLabelName(l) === value.toLowerCase());
     case 'in:trash':
