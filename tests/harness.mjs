@@ -323,5 +323,8 @@ export function load({
     });
   }
 
-  return { sandbox, state };
+  // A Date built in this realm, so `instanceof Date` holds inside the sources.
+  const sandboxDate = (ms) => vm.runInContext('new Date(' + ms + ')', context);
+
+  return { sandbox, state, sandboxDate };
 }

@@ -331,8 +331,9 @@ function cleanupOldThreads() {
     kept += selection.kept.length;
 
     if (selection.remove.length > 0) {
-      recordThreads(selection.remove, runTimestamp);
+      var written = recordThreads(selection.remove, runTimestamp);
       GmailApp.moveThreadsToTrash(selection.remove);
+      markTrashed(written);
       total += selection.remove.length;
 
       // Gmail needs a moment to reflect the change before the next search,

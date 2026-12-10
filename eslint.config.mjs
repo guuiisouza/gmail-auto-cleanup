@@ -16,6 +16,7 @@ export default [
         buildQuery: 'readonly',
         getAuditSheet: 'readonly',
         recordThreads: 'readonly',
+        markTrashed: 'readonly',
         recordRunSummary: 'readonly',
         pruneAuditLog: 'readonly',
         removeTriggers: 'readonly'

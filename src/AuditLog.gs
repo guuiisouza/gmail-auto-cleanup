@@ -18,6 +18,13 @@ var LOG_HEADERS = [
   'Action'
 ];
 
+// A row is written as pending before the trash call and switched to moved
+// once that call returns, so the log never claims a removal that did not
+// happen. A row left pending means the run stopped in between: check the
+// conversation in Gmail, and the next run will pick it up again if needed.
+var ACTION_PENDING = 'Pending trash';
+var ACTION_TRASHED = 'Moved to trash';
+
 /**
  * Returns the audit sheet, creating the spreadsheet on first use.
  *
@@ -55,14 +62,16 @@ function getAuditSheet() {
 }
 
 /**
- * Appends one row per conversation to the audit trail.
+ * Appends one row per conversation to the audit trail, marked as pending.
  *
  * @param {GmailThread[]} threads Conversations about to be removed.
  * @param {Date} runTimestamp Start time of the current run.
+ * @return {Object} Where the rows were written, for markTrashed(), or null
+ *     when nothing was written.
  */
 function recordThreads(threads, runTimestamp) {
   if (!CONFIG.auditLog || threads.length === 0) {
-    return;
+    return null;
   }
 
   var sheet = getAuditSheet();
@@ -84,13 +93,39 @@ function recordThreads(threads, runTimestamp) {
       thread.getLastMessageDate(),
       thread.getMessageCount(),
       labels.join(', '),
-      'Moved to trash'
+      ACTION_PENDING
     ]);
   }
 
+  var firstRow = sheet.getLastRow() + 1;
+
   sheet
-    .getRange(sheet.getLastRow() + 1, 1, rows.length, LOG_HEADERS.length)
+    .getRange(firstRow, 1, rows.length, LOG_HEADERS.length)
     .setValues(rows);
+
+  return { sheet: sheet, firstRow: firstRow, count: rows.length };
+}
+
+/**
+ * Marks the rows written by recordThreads() as moved to the trash. Call it
+ * only after the trash call has returned.
+ *
+ * @param {Object} written Result of recordThreads().
+ */
+function markTrashed(written) {
+  if (!written) {
+    return;
+  }
+
+  var actions = [];
+
+  for (var i = 0; i < written.count; i++) {
+    actions.push([ACTION_TRASHED]);
+  }
+
+  written.sheet
+    .getRange(written.firstRow, LOG_HEADERS.length, written.count, 1)
+    .setValues(actions);
 }
 
 /**
