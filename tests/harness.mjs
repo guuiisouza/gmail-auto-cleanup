@@ -68,7 +68,8 @@ export function makeThread(overrides = {}) {
         getFrom: () => m.from,
         getDate: () => m.date,
         isDraft: () => m.draft,
-        isStarred: () => m.starred
+        isStarred: () => m.starred,
+        getAttachments: () => (m.attachment ? [{}] : [])
       })),
     hasStarredMessages: () => messages.some((m) => m.starred),
     isImportant: () => messages.some((m) => m.important)

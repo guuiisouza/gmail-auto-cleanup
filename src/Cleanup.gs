@@ -250,6 +250,9 @@ function exemptionReason(thread, cutoff, exemptionQuery) {
     if (CONFIG.keepStarred && messages[i].isStarred()) {
       return 'starred';
     }
+    if (CONFIG.keepWithAttachment && messages[i].getAttachments().length > 0) {
+      return 'attachment';
+    }
   }
 
   if (!exemptionQuery) {

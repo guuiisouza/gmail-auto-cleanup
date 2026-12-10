@@ -122,6 +122,22 @@ test('one message with an attachment protects the conversation when configured',
   assert.deepEqual(state.trashed, []);
 });
 
+test('an attachment is checked on the conversation itself, not through the search', () => {
+  const thread = makeThread({
+    id: 'a',
+    messages: [received(), { date: daysAgo(390), attachment: true }]
+  });
+  const { sandbox } = load({ threads: [thread] });
+
+  sandbox.CONFIG.keepWithAttachment = true;
+
+  // No exemption query: only the direct check can see the attachment.
+  assert.equal(
+    sandbox.exemptionReason(thread, sandbox.retentionCutoff(new Date()), ''),
+    'attachment'
+  );
+});
+
 test('exempt conversations are skipped and the rest is still removed', () => {
   const threads = [
     makeThread({ id: 'keep', messages: [received(), { date: daysAgo(390), sent: true }] }),
