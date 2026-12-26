@@ -133,7 +133,7 @@ have not grown.
 ```bash
 npm ci
 npm run lint
-npm test          # 56 tests
+npm test          # run the offline suite
 npm run check     # lint and tests, as CI runs them
 ```
 
@@ -153,11 +153,9 @@ only to run the lint and the tests locally.
 5. Run `dryRun()`. Nothing is modified: the log shows the query used, how many
    candidates were examined (at most 500), which were kept and why, and a
    sample of what would be removed.
-6. When the number looks right, run `cleanupOldThreads()` once and grant the
-   requested scopes.
-7. Run `installTrigger()` once. From then on the routine runs unattended at
-   the frequency set by `schedule`, and the mailbox needs no further manual
-   action. `removeTriggers()` stops it again.
+6. Review the exemptions and backlog below before enabling live changes.
+7. When ready for scheduled trash moves, run `installTrigger()` once.
+   Verify the next scheduled run. `removeTriggers()` stops the automation.
 
 `showAuditLogUrl()` logs the address of the audit spreadsheet.
 
@@ -167,8 +165,7 @@ All parameters live in `src/Config.gs`.
 
 `retention` and `schedule` are independent and easy to confuse: `retention` is
 how old a conversation must be to be in scope, and `schedule` is how often the
-routine looks. The default pairing — a six-month window checked daily — keeps
-each run small and means nothing ever sits past its window.
+routine looks. Daily checks can leave a backlog when limits are reached.
 
 | Parameter | Default | Description |
 |---|---|---|
@@ -215,12 +212,75 @@ One row per removed conversation, written before the removal:
 | Labels | Labels the conversation carried |
 | Action | `Pending trash` until the trash call returns, then `Moved to trash`; `Summary` for the closing row |
 
-Each run ends with a summary row carrying the total removed, the script
-version and the exact query used, so a run can be reproduced from its own log. A run that reaches
-its time budget says so in the summary. A row left as `Pending trash` means
-the run stopped between writing the row and trashing the conversation. The spreadsheet id is
+With auditing enabled, even a run with zero removals writes a summary.
+Column C includes the count, any stop limit, version and, since 1.2.0,
+`via trigger` or `via manual call`. The script checks for the Apps Script
+[event field](https://developers.google.com/apps-script/guides/triggers/events#time-driven)
+`triggerUid` without storing its value. Column G holds the query.
+A `Pending trash` row means the outcome needs checking in Gmail. The move
+may have succeeded before the status update failed. The spreadsheet id is
 kept in script properties, so the same sheet is reused across runs; if it is
 deleted, the next run creates a new one instead of failing.
+
+## Catching up after a gap
+
+The default `older_than:6m` search covers the entire mailbox, including
+archived mail, regardless of when the script was installed or last ran.
+Each run searches again. There is no date cursor to reset. A recent reply
+protects the whole conversation. Stars and the required `Guardar` label
+remain protected. Defaults also protect sent mail, drafts and important
+mail, and exclude spam and trash. Attachment protection is opt-in.
+
+Review `dryRun()` first. It checks at most 500 candidates and leaves the
+audit sheet untouched. Its count can exceed the live cap or miss later
+pages. Scheduled runs work through eligible conversations in batches of
+100, with a four-minute budget checked between batches and a 200-conversation
+cap per run by default. Keep these limits and protections in place. Check
+successive summaries for limits and declining counts. Investigate repeated
+timeouts or a persistent backlog. The script only moves conversations to
+Trash. Gmail handles expiry there after 30 days.
+
+## Missing scheduled runs
+
+1. In the trigger owner's Apps Script **Executions**, check the expected
+   time window and project time zone. In **Triggers**, verify one time-driven
+   `cleanupOldThreads` entry with the intended schedule (default 03:00–04:00
+   in America/Sao_Paulo). A zero error rate can coexist with missing runs.
+2. For a failed run, inspect the exception and last stage logged. Check Gmail
+   access, the exemption label, quotas and the audit destination. An
+   inaccessible spreadsheet can cause a replacement to be created. Use
+   `showAuditLogUrl()` privately to locate it. Keep logs, subjects and IDs private.
+3. If consent is required, the owner must review it interactively from
+   `dryRun()` in the editor. **Granting access may let the existing trigger
+   resume live moves at its next window.** Review the requested scopes first.
+   [Authorization failures](https://developers.google.com/apps-script/guides/support/troubleshooting)
+   can prevent any script log. A new prompt alone cannot establish why a
+   previous run is missing. The script cannot renew consent automatically.
+4. After the next window, match a **Completed** time-driven execution to
+   its new `Summary` timestamp in the current sheet. A summary precedes
+   audit pruning, so check both. A successful dry run verifies neither
+   scheduled execution nor sheet writes. If still missing, review the owner,
+   permissions and schedule before considering `installTrigger()`, which
+   replaces the existing trigger.
+
+### Optional visual warning for daily runs
+
+[Trigger failure emails](https://developers.google.com/apps-script/guides/triggers/installable#errors)
+cover reported failures. A silent gap needs a separate clock. With 1.2.0
+deployed and auditing enabled, add a **second** tab after the audit tab.
+In that tab, substitute the actual first tab name for `Audit` and adapt
+separators to the spreadsheet locale.
+
+```excel
+=IF(NOW()-MAXIFS('Audit'!A:A,'Audit'!H:H,"Summary",'Audit'!C:C,"* via trigger")>30/24,"CHECK TRIGGER","RECENT SUMMARY")
+```
+
+Use [hourly recalculation](https://support.google.com/docs/answer/58515)
+and the project's time zone. This flags no matching summary or one older
+than 30 hours, allowing six hours of daily slack. Older versions lack the
+marker. Adjust the threshold for other schedules. This visual check sends
+no alerts. For push alerts, an independently authorized monitor would need
+to check freshness outside this script's failure path.
 
 ## Project status
 
@@ -241,7 +301,7 @@ Implemented:
 - Trigger installation by code at a configurable frequency, which replaces a
   previous trigger instead of stacking duplicates and rejects an unknown
   frequency instead of silently installing nothing
-- 63 automated tests against stubbed Google services, plus lint
+- 67 automated tests against stubbed Google services, plus lint (see [changelog](CHANGELOG.md))
 - CI on every push and pull request to `main`
 
 ## Roadmap
@@ -266,7 +326,7 @@ Implemented:
 
 | Job | What it proves |
 |---|---|
-| `quality` | `npm run lint` (ESLint 9, flat config) and `npm test` (56 tests against stubbed Google services), on Node.js 22 |
+| `quality` | `npm run lint` (ESLint 9, flat config) and `npm test` against stubbed Google services on Node.js 22 |
 | `manifest` | `appsscript.json` is valid JSON, and no credential file (`.clasp.json`, `.clasprc.json`, `.env`) is tracked by git |
 
 The pipeline uses no secret, the `GITHUB_TOKEN` is limited to

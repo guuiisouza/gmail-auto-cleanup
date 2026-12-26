@@ -3,6 +3,44 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { load, makeThread } from './harness.mjs';
 
+test('a triggered run with no matches records its origin without the trigger ID', () => {
+  const { sandbox, state } = load();
+  sandbox.cleanupOldThreads({ triggerUid: 'private-trigger' });
+  const summary = state.appended.find((row) => row[7] === 'Summary');
+  assert.match(summary[2], /0 conversation.* via trigger$/);
+  assert.doesNotMatch(JSON.stringify([state.logs, state.appended]), /private-trigger/);
+});
+
+test('a manual run cannot refresh the trigger summary marker', () => {
+  const { sandbox, state } = load();
+  sandbox.cleanupOldThreads();
+  assert.match(state.appended.at(-1)[2], / via manual call$/);
+});
+
+test('a failed triggered search leaves a start log and no summary', () => {
+  const { sandbox, state } = load({
+    gmail: { search: () => { throw new Error('Search failed'); } }
+  });
+  assert.throws(() => sandbox.cleanupOldThreads({ triggerUid: 'test' }), /Search failed/);
+  assert.ok(state.logs.includes('Cleanup started via trigger'));
+  assert.deepEqual(state.appended, []);
+  assert.deepEqual(state.trashed, []);
+});
+
+test('later runs catch up on old mail without bypassing the cap or exemptions', () => {
+  const { sandbox, state } = load({ threads: [
+    makeThread({ id: 'old-a' }),
+    makeThread({ id: 'protected', labels: ['Guardar'] }),
+    makeThread({ id: 'old-b' }),
+    makeThread({ id: 'recent', date: new Date() })
+  ] });
+  sandbox.CONFIG.maxRemovalsPerRun = 1;
+  assert.equal(sandbox.cleanupOldThreads(), 1);
+  assert.equal(sandbox.cleanupOldThreads(), 1);
+  assert.equal(sandbox.cleanupOldThreads(), 0);
+  assert.deepEqual(state.trashed, ['old-a', 'old-b']);
+});
+
 test('every matching conversation is moved to the trash', () => {
   const threads = [
     makeThread({ id: 'a' }),

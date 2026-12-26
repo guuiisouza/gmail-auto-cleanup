@@ -38,9 +38,9 @@ function getAuditSheet() {
   if (id) {
     try {
       spreadsheet = SpreadsheetApp.openById(id);
-    } catch (openError) {
+    } catch {
       // The sheet was deleted or moved out of reach; start a new one.
-      Logger.log('Audit log unavailable, creating a new one: ' + openError);
+      Logger.log('Audit log unavailable, creating a new one. Check the audit destination.');
       spreadsheet = null;
     }
   }
@@ -136,8 +136,9 @@ function markTrashed(written) {
  * @param {string} query Search query used.
  * @param {string} stoppedAt The run limit that ended the run, such as
  *     'time budget', or '' when the run finished.
+ * @param {boolean} triggered Whether an installable trigger supplied the event.
  */
-function recordRunSummary(runTimestamp, total, query, stoppedAt) {
+function recordRunSummary(runTimestamp, total, query, stoppedAt, triggered) {
   if (!CONFIG.auditLog) {
     return;
   }
@@ -152,7 +153,8 @@ function recordRunSummary(runTimestamp, total, query, stoppedAt) {
     outcome +
       total +
       ' conversation(s) removed, script version ' +
-      SCRIPT_VERSION,
+      SCRIPT_VERSION +
+      (triggered ? ' via trigger' : ' via manual call'),
     '',
     new Date(),
     '',

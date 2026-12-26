@@ -20,7 +20,7 @@
 // Version of the script, logged first by dryRun() and cleanupOldThreads() and
 // recorded in the audit summary, to tell which code Apps Script actually ran.
 // Keep it equal to the version in package.json.
-var SCRIPT_VERSION = '1.1.0';
+var SCRIPT_VERSION = '1.2.0';
 
 // Largest result page GmailApp.search returns. A limit of the API, not a
 // policy parameter.
@@ -364,10 +364,13 @@ function selectThreads(threads, cutoff, exemptionQuery) {
  * Moves every conversation matching the retention policy to the trash,
  * recording each one in the audit log beforehand.
  *
+ * @param {Object} [event] Apps Script event supplied by an installable trigger.
  * @return {number} Conversations removed.
  */
-function cleanupOldThreads() {
+function cleanupOldThreads(event) {
   Logger.log('gmail-auto-cleanup ' + SCRIPT_VERSION);
+  var triggered = Boolean(event && event.triggerUid);
+  Logger.log('Cleanup started via ' + (triggered ? 'trigger' : 'manual call'));
   var runTimestamp = new Date();
   var cutoff = retentionCutoff(runTimestamp);
   validateRunLimits();
@@ -412,8 +415,11 @@ function cleanupOldThreads() {
     var remove = selection.remove.slice(0, CONFIG.maxRemovalsPerRun - total);
 
     if (remove.length > 0) {
+      Logger.log('Recording batch before trash');
       var written = recordThreads(remove, runTimestamp);
+      Logger.log('Moving batch to trash');
       GmailApp.moveThreadsToTrash(remove);
+      Logger.log('Updating batch status');
       markTrashed(written);
       total += remove.length;
 
@@ -438,7 +444,10 @@ function cleanupOldThreads() {
   }
 
   Logger.log('Conversations kept after the per-conversation check: ' + kept);
-  recordRunSummary(runTimestamp, total, query, stoppedAt);
+  if (CONFIG.auditLog) {
+    Logger.log('Writing audit summary');
+  }
+  recordRunSummary(runTimestamp, total, query, stoppedAt, triggered);
   pruneAuditLog();
 
   Logger.log('Conversations moved to trash: ' + total);

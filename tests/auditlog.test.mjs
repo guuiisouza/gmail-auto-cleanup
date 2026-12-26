@@ -70,6 +70,8 @@ test('a failed trash call leaves the rows pending instead of claiming removal', 
   });
 
   assert.throws(() => sandbox.cleanupOldThreads(), /too many times/);
+  assert.equal(state.logs.at(-1), 'Moving batch to trash');
+  assert.equal(state.appended.some((row) => row[7] === 'Summary'), false);
 
   const row = state.appended.find((r) => r[1] === 'a');
   assert.equal(row[7], 'Pending trash');
